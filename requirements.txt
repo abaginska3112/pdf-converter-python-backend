@@ -1,0 +1,61 @@
+import os
+import io
+from dotenv import load_dotenv
+from flask import Flask, request, jsonify, send_file
+import requests
+
+# 1. Wczytanie zmiennych środowiskowych
+load_dotenv()
+
+# 2. Inicjalizacja Flask i pobranie sekretu API
+app = Flask(__name__)
+CONVERTAPI_SECRET = os.getenv("CONVERTAPI_SECRET")
+
+# KOD OBSŁUGUJĄCY BŁĘDY KLUCZA
+if not CONVERTAPI_SECRET:
+    raise ValueError("BŁĄD: CONVERTAPI_SECRET nie skonfigurowany w pliku .env.")
+
+
+@app.route('/convert-pdf', methods=['POST'])
+def convert_pdf():
+    if 'file' not in request.files:
+        return jsonify({"error": "Brak pliku PDF w żądaniu."}), 400
+
+    uploaded_file = request.files['file']
+
+    files = {
+        'File': ('input.pdf', uploaded_file.read(), uploaded_file.content_type)
+    }
+    data = {
+        'Secret': CONVERTAPI_SECRET,
+        'StoreFile': 'true'
+    }
+
+    try:
+        response = requests.post(
+            'https://api.convertapi.com/convert/pdf/to/docx',
+            files=files,
+            data=data,
+            timeout=60
+        )
+        response.raise_for_status()
+
+        result_json = response.json()
+
+        if 'Files' not in result_json or not result_json['Files']:
+             return jsonify({"error": "Konwersja nie powiodła się. ConvertAPI nie zwróciło pliku."}), 500
+
+        converted_file_url = result_json['Files'][0]['Url']
+
+        return jsonify({
+            "status": "success",
+            "download_url": converted_file_url
+        }), 200
+
+    except requests.exceptions.RequestException as e:
+        return jsonify({"error": f"Błąd komunikacji z API: {e}"}), 500
+
+
+# 3. KLUCZOWY BLOK URUCHAMIAJĄCY SERWER
+if __name__ == '__main__':
+    app.run(host='0.0.0.0', port=5000)
